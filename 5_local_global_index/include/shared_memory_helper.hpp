@@ -3,7 +3,7 @@
 #include <source_location>
 #include <iostream>
 
-#define check_rt(expr) check_func(expr, #expr)
+#define check(expr) check_func(expr, #expr)
 
 /// Same behavior like assert() on host, but independent of the compiler define
 /// -DNDEBUG

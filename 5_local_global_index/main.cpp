@@ -2,65 +2,33 @@
 
 #include <ostream>
 
+#include "metadata.hpp"
 #include "helper.hpp"
 #include "shared_memory_helper.hpp"
 #include "vector_print.hpp"
 
-#ifdef DRAW_GRAPH_PNG
-#    include "draw_data.hpp"
-#endif
-
-using Vec1D = alpaka::Vec<uint32_t, 1u>;
-
-struct Data
-{
-    uint32_t local_id;
-    uint32_t block_id;
-    uint32_t global_id;
-    uint32_t chunk_index;
-    uint32_t chunk_elem;
-    uint32_t value;
-
-    auto operator<=>(const Data& other) const
-    {
-        return value <=> other.value;
-    }
-
-    bool operator==(Data const& other) const
-    {
-        return value == other.value;
-    }
-
-    int64_t operator-(const Data& other) const
-    {
-        return static_cast<int64_t>(this->value) - static_cast<int64_t>(other.value);
-    }
-};
-
-std::ostream& operator<<(std::ostream& os, Data const& data)
-{
-    return os << data.value;
-}
-
-struct MetaData
-{
-    uint32_t num_blocks;
-    uint32_t block_size;
-};
-
-template <uint32_t num_chunks, uint32_t chunk_size>
 struct Kernel
 {
     ALPAKA_FN_ACC void operator()(alpaka::onAcc::concepts::Acc auto const& acc,
-                                  alpaka::concepts::IMdSpan<MetaData> auto metadata,
-                                  alpaka::concepts::IMdSpan<Data> auto out)
+                                  alpaka::concepts::CVector auto chunk_extents,
+                                  alpaka::concepts::Vector auto num_chunks,
+                                  alpaka::concepts::IMdSpan<uint32_t> auto out,
+                                  alpaka::concepts::IMdSpan<ElementMetaData> auto elem_metadata,
+                                  alpaka::concepts::IMdSpan<GeneralMetaData> auto metadata
+    )
     const
     {
-        constexpr alpaka::CVec<uint32_t, chunk_size> chunk_extents{};
+        // #################################################
+        // collect meta data
+        // #################################################
 
+        // All this information are not required for the actual functionality.
+        // They are collected to better understand how chunking and the actual mapping
+        // to the target hardware works.
         uint32_t local_id = acc.getIdxWithin(alpaka::onAcc::origin::block, alpaka::onAcc::unit::threads).product();;
         uint32_t block_id = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::blocks).product();
         uint32_t global_id = acc.getIdxWithin(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::threads).product();
+
         if (global_id == 0)
         {
             metadata[0].num_blocks = acc.getExtentsOf(alpaka::onAcc::origin::grid, alpaka::onAcc::unit::blocks).
@@ -69,17 +37,38 @@ struct Kernel
                                          product();
         }
 
+        // #################################################
+        // shared memory allocation
+        // #################################################
+
+        // we use the shared memory to speed up the repeating read operation of the user data
         auto shared_input_data = alpaka::onAcc::declareSharedMdArray<uint32_t, alpaka::uniqueId()>(acc, chunk_extents);
 
-        uint32_t loop_counter = 0;
-        for (alpaka::concepts::Vector auto chunk_elem : alpaka::onAcc::makeIdxMap(
+
+        // Stores the meta information, if a hardware thread processed a chunk element beside another element.
+        // (Only for understanding)
+        auto shared_loop_counter = alpaka::onAcc::declareSharedMdArray<
+            uint32_t, alpaka::uniqueId()>(acc, chunk_extents);
+
+        // #################################################
+        // shared memory initialization
+        // #################################################
+
+        for (uint32_t loop_counter = 0; alpaka::concepts::Vector auto chunk_elem : alpaka::onAcc::makeIdxMap(
                  acc, alpaka::onAcc::worker::linearThreadsInBlock, alpaka::IdxRange{chunk_extents}))
         {
-            shared_input_data[chunk_elem] = chunk_elem.product() + loop_counter * 100000;
+            shared_input_data[chunk_elem] = chunk_elem.product();
+
+
+            shared_loop_counter[chunk_elem] = loop_counter;
             ++loop_counter;
         }
 
         alpaka::onAcc::syncBlockThreads(acc);
+
+        // #################################################
+        // write local data to global memory
+        // #################################################
 
         for (auto chunk_index : alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::linearBlocksInGrid,
                                                           alpaka::IdxRange{num_chunks}))
@@ -87,15 +76,18 @@ struct Kernel
             for (auto chunk_elem : alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::linearThreadsInBlock,
                                                              alpaka::IdxRange{chunk_extents}))
             {
-                auto const global_data_idx = chunk_index * chunk_extents + chunk_elem;
-                if (global_data_idx < out.getExtents())
+                auto const global_chunk_index = chunk_index * chunk_extents + chunk_elem;
+                if (global_chunk_index < out.getExtents())
                 {
-                    out[global_data_idx].value = shared_input_data[chunk_elem];
-                    out[global_data_idx].local_id = local_id;
-                    out[global_data_idx].block_id = block_id;
-                    out[global_data_idx].global_id = global_id;
-                    out[global_data_idx].chunk_index = chunk_index.product();
-                    out[global_data_idx].chunk_elem = chunk_elem.product();
+                    out[global_chunk_index] = shared_input_data[chunk_elem];
+
+
+                    elem_metadata[global_chunk_index].loop_counter = shared_loop_counter[chunk_elem];
+                    elem_metadata[global_chunk_index].local_id = local_id;
+                    elem_metadata[global_chunk_index].block_id = block_id;
+                    elem_metadata[global_chunk_index].global_id = global_id;
+                    elem_metadata[global_chunk_index].chunk_index = chunk_index.product();
+                    elem_metadata[global_chunk_index].chunk_elem = chunk_elem.product();
                 }
             }
         }
@@ -104,15 +96,14 @@ struct Kernel
 
 auto main() -> int
 {
-    constexpr uint32_t data_size = 100u;
-    constexpr uint32_t frame_extent = 32u;
+    constexpr uint32_t data_size = 23u;
+    constexpr uint32_t frame_size = 5u;
 
     // #################################################
     // select device
     // #################################################
 
     auto device_selector = alpaka::api::cuda + alpaka::deviceKind::nvidiaGpu;
-    //auto device_selector = alpaka::api::host + alpaka::deviceKind::cpu;
 
     auto num_devices = device_selector.getDeviceCount();
     std::cout << "Number of available Devices: " << num_devices << "\n";
@@ -133,24 +124,30 @@ auto main() -> int
 
     auto extents = alpaka::CVec<uint32_t, data_size>{};
 
-    auto acc_metadata = alpaka::onHost::alloc<MetaData>(acc_device, alpaka::CVec<uint32_t, 1>{});
-    auto acc_out = alpaka::onHost::alloc<Data>(acc_device, extents);
+    auto acc_out = alpaka::onHost::alloc<uint32_t>(acc_device, extents);
+    auto acc_element_metadata = alpaka::onHost::alloc<ElementMetaData>(acc_device, extents);
+    auto acc_metadata = alpaka::onHost::alloc<GeneralMetaData>(acc_device, alpaka::CVec<uint32_t, 1>{});
 
-    constexpr uint32_t num_frames = alpaka::divCeil(data_size, frame_extent);
-    check_rt(num_frames * frame_extent >= data_size);
+    constexpr alpaka::Vec<uint32_t, 1> num_frames{alpaka::divCeil(data_size, frame_size)};
+    check(num_frames.product() * frame_size >= data_size);
 
     std::cout << "Data size: " << data_size << "\n";
-    std::cout << "Use " << num_frames << " FrameSpecs with a size of " << frame_extent << "\n";
+    std::cout << "Use " << num_frames.product() << " FrameSpecs with a size of " << frame_size << "\n";
 
     // define a specific frameSpec size and number of frameSpecs
-    auto frame_spec = alpaka::onHost::FrameSpec{num_frames, alpaka::CVec<uint32_t, frame_extent>{}};
-    acc_queue.enqueue(frame_spec, alpaka::KernelBundle{Kernel<num_frames, frame_extent>{}, acc_metadata, acc_out});
+    alpaka::CVec<uint32_t, frame_size> frame_extent{};
+    auto constexpr frame_spec = alpaka::onHost::FrameSpec{num_frames, frame_extent};
+    acc_queue.enqueue(frame_spec, alpaka::KernelBundle{
+                          Kernel{}, frame_extent, num_frames, acc_out, acc_element_metadata, acc_metadata
+                      });
 
-    auto host_metadata = alpaka::onHost::allocHost<MetaData>(alpaka::CVec<uint32_t, 1>{});
-    auto host_out = alpaka::onHost::allocHost<Data>(data_size);
+    auto host_out = alpaka::onHost::allocHost<uint32_t>(extents);
+    auto host_element_metadata = alpaka::onHost::allocHost<ElementMetaData>(extents);
+    auto host_metadata = alpaka::onHost::allocHost<GeneralMetaData>(alpaka::CVec<uint32_t, 1>{});
 
-    alpaka::onHost::memcpy(acc_queue, host_metadata, acc_metadata);
     alpaka::onHost::memcpy(acc_queue, host_out, acc_out);
+    alpaka::onHost::memcpy(acc_queue, host_element_metadata, acc_element_metadata);
+    alpaka::onHost::memcpy(acc_queue, host_metadata, acc_metadata);
     alpaka::onHost::wait(acc_queue);
 
     std::cout << "Use " << host_metadata[0].num_blocks << " Thread Blocks with a size of " << host_metadata[0].
@@ -160,20 +157,12 @@ auto main() -> int
     // verify result
     // #################################################
 
-    if (data_size <= 100)
-    {
-        std::cout << "\n" << dataSourceToStr(host_out) << "\n\n";
-    }
-    std::cout << dataSourceToStrSparse(host_out) << "\n";
+    std::cout << "\n" << dataSourceToStr(host_out) << "\n\n";
 
-    // Uncomment me view the metadata stored in each Data object.
+    // Uncomment me to view the metadata stored in each Data object.
     // 0 and host_out.getExtents().product() defines index range, which will be printed.
     // If your data_size value is too high, you need to restrict the index range by yourself.
-    //std::cout << dataObjectToStr(host_out, 0, host_out.getExtents().product()) << "\n";
-
-#ifdef DRAW_GRAPH_PNG
-    drawGraphPNG(host_out);
-#endif
+    // std::cout << elemMetaDataToStr(host_out, host_element_metadata, 0, host_out.getExtents().product()) << "\n";
 
     return 0;
 }

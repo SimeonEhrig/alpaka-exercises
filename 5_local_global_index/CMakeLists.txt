@@ -33,20 +33,3 @@ target_compile_options(${_TARGET_NAME} PRIVATE  "-Wno-deprecated-gpu-targets")
 # Finalize the alpaka configuration for this target
 # This sets up backend-specific compiler flags and dependencies
 alpaka_finalize(${_TARGET_NAME})
-
-
-option(enable_graph_png "Render data in graph.png. Requires gnuplot." OFF)
-
-if(enable_graph_png)
-    FetchContent_Declare(matplotplusplus
-            GIT_REPOSITORY https://github.com/alandefreitas/matplotplusplus
-            GIT_TAG origin/master)
-    FetchContent_GetProperties(matplotplusplus)
-    if(NOT matplotplusplus_POPULATED)
-        FetchContent_Populate(matplotplusplus)
-        add_subdirectory(${matplotplusplus_SOURCE_DIR} ${matplotplusplus_BINARY_DIR} EXCLUDE_FROM_ALL)
-    endif()
-
-    target_link_libraries(${_TARGET_NAME} PRIVATE matplot)
-    target_compile_options(${_TARGET_NAME} PRIVATE  "-DDRAW_GRAPH_PNG")
-endif()
