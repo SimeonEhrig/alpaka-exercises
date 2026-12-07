@@ -6,8 +6,10 @@
 
 #include <alpaka/alpaka.hpp>
 
-void rand_init_dataStorage(alpaka::concepts::IView<uint32_t> auto data, uint32_t const seed) requires (
-    alpaka::getApi(data) == alpaka::api::host)
+void rand_init_dataStorage(alpaka::concepts::IView<uint32_t> auto data, uint32_t const seed) requires requires
+{
+    alpaka::getApi(data) == alpaka::api::host;
+}
 {
     if (data.getExtents().product() > (std::numeric_limits<uint32_t>::max() / 9))
     {

@@ -40,7 +40,10 @@ struct Kernel
                 alpaka::onAcc::syncBlockThreads(acc);
             }
 
-            alpaka::onAcc::atomicAdd(acc, &out[0], shared_input_data[0], alpaka::onAcc::scope::device);
+            if (acc.getIdxWithin(alpaka::onAcc::origin::block, alpaka::onAcc::unit::threads).product() == 0)
+            {
+                alpaka::onAcc::atomicAdd(acc, &out[0], shared_input_data[0], alpaka::onAcc::scope::device);
+            }
             alpaka::onAcc::syncBlockThreads(acc);
         }
     }
@@ -88,6 +91,7 @@ auto main() -> int
     alpaka::onHost::SharedBuffer host_out = alpaka::onHost::allocHost<uint32_t>(alpaka::CVec<uint32_t, 1>{});
     alpaka::onHost::SharedBuffer acc_out = alpaka::onHost::alloc<uint32_t>(acc_device, alpaka::CVec<uint32_t, 1>{});
 
+    alpaka::onHost::fill(acc_queue, acc_out, uint32_t{0});
     alpaka::onHost::memcpy(acc_queue, acc_in, host_in);
 
     constexpr alpaka::Vec<uint32_t, 1> num_frames{alpaka::divCeil(data_size, frame_size)};
@@ -104,6 +108,7 @@ auto main() -> int
                       });
 
     alpaka::onHost::memcpy(acc_queue, host_out, acc_out);
+    alpaka::onHost::wait(acc_queue);
 
 
     uint32_t expected_result = 0;
