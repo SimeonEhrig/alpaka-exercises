@@ -54,13 +54,16 @@ struct Kernel
         // shared memory initialization
         // #################################################
 
-        for (uint32_t loop_counter = 0; alpaka::concepts::Vector auto chunk_elem : alpaka::onAcc::makeIdxMap(
-                 acc, alpaka::onAcc::worker::linearThreadsInBlock, alpaka::IdxRange{chunk_extents}))
+        for (uint32_t loop_counter = 0; alpaka::concepts::Vector auto chunk_elem :
+            // TODO: iterate through all elements in a chunk
+            // see the example “reduce” in the slides
+
+        )
         {
-            shared_input_data[chunk_elem] = chunk_elem.product();
+            shared_input_data[/* TODO: use the chunk element index to enter the correct memory position */] = chunk_elem.product();
 
 
-            shared_loop_counter[chunk_elem] = loop_counter;
+            shared_loop_counter[/* TODO: use the chunk element index to enter the correct memory position */] = loop_counter;
             ++loop_counter;
         }
 
@@ -70,19 +73,30 @@ struct Kernel
         // write local data to global memory
         // #################################################
 
-        for (auto chunk_index : alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::linearBlocksInGrid,
-                                                          alpaka::IdxRange{num_chunks}))
+
+        /* TODO: calculate the global thread ID based on the chunk element index and the chunk index.
+
+        Therefore implement two nested loops
+          - the outer loop iterates over all chunks
+            - the work group is alpaka::onAcc::worker::linearBlocksInGrid and the range is num_chunks
+          - the inner loop iterates over all elements in a chunk
+            - the work group is alpaka::onAcc::worker::linearThreadsInBlock
+
+          The index range of `out` is divided in n chunks. Therefore the each index position (global index)
+          of out can be calculated the the chunk index, chunk extents and chunk element index
+        */
+
+        for (auto chunk_index : /* TODO: iterate over all chunks */)
         {
-            for (auto chunk_elem : alpaka::onAcc::makeIdxMap(acc, alpaka::onAcc::worker::linearThreadsInBlock,
-                                                             alpaka::IdxRange{chunk_extents}))
+            for (auto chunk_elem : /* TODO: iterate over all elements in a chunk */)
             {
-                auto const global_chunk_index = chunk_index * chunk_extents + chunk_elem;
+                auto const global_chunk_index = /* TODO: calculate the global chunk with chunk index, chunk extents and chunk element index */;
                 if (global_chunk_index < out.getExtents())
                 {
-                    out[global_chunk_index] = shared_input_data[chunk_elem];
+                    out[global_chunk_index] = shared_input_data[/* TODO: read with the local chunk element index */];
 
 
-                    elem_metadata[global_chunk_index].loop_counter = shared_loop_counter[chunk_elem];
+                    elem_metadata[global_chunk_index].loop_counter = shared_loop_counter[/* TODO: read with the local chunk element index */];
                     elem_metadata[global_chunk_index].local_id = local_id;
                     elem_metadata[global_chunk_index].block_id = block_id;
                     elem_metadata[global_chunk_index].global_id = global_id;
@@ -96,6 +110,17 @@ struct Kernel
 
 auto main() -> int
 {
+    /* TODO: if the code is working, change
+    data_size = 6100
+    frame_extents = 3000
+    and elemMetaDataToStr() to check the mapping
+    of hardware threads and blocks on the chunk elements on
+    each chunk.
+    Attention: You have to set a useful display range otherwise
+    your output will be fluted.
+    A good starting point are -10/+10 elements of a chunk size
+    and the the thread size.
+    */
     constexpr uint32_t data_size = 23u;
     constexpr uint32_t frame_size = 5u;
 
@@ -104,6 +129,10 @@ auto main() -> int
     // #################################################
 
     auto device_selector = alpaka::api::cuda + alpaka::deviceKind::nvidiaGpu;
+    // TODO: if the code is working, execute the code with
+    // data_size=23u and frame_size=5u on the host CPU, to see a different
+    // mapping
+    // auto device_selector = alpaka::api::host + alpaka::deviceKind::cpu;
 
     auto num_devices = device_selector.getDeviceCount();
     std::cout << "Number of available Devices: " << num_devices << "\n";
@@ -159,7 +188,7 @@ auto main() -> int
 
     std::cout << "\n" << dataSourceToStr(host_out) << "\n\n";
 
-    // Uncomment me to view the metadata stored in each Data object.
+    // TODO/DEBUG: Uncomment me to view the metadata stored in each Data object.
     // 0 and host_out.getExtents().product() defines index range, which will be printed.
     // If your data_size value is too high, you need to restrict the index range by yourself.
     // std::cout << elemMetaDataToStr(host_out, host_element_metadata, 0, host_out.getExtents().product()) << "\n";
