@@ -4,7 +4,6 @@
 
 #include "metadata.hpp"
 #include "helper.hpp"
-#include "shared_memory_helper.hpp"
 #include "vector_print.hpp"
 
 struct Kernel
