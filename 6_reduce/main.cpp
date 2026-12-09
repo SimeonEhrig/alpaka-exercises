@@ -6,8 +6,6 @@
 #include "helper.hpp"
 #include "reduce_helper.hpp"
 
-std::mutex m;
-
 struct Kernel
 {
     ALPAKA_FN_ACC void operator()(alpaka::onAcc::concepts::Acc auto const& acc,
@@ -19,33 +17,20 @@ struct Kernel
     {
         auto shared_input_data = alpaka::onAcc::declareSharedMdArray<uint32_t, alpaka::uniqueId()>(acc, chunk_extents);
 
-        for (alpaka::concepts::Vector auto chunk_index : alpaka::onAcc::makeIdxMap(
-                 acc, alpaka::onAcc::worker::linearBlocksInGrid, alpaka::IdxRange{num_chunks}))
+        // TODO: Task1 Implement a chunk-based reduction. Each chunk must add its partial sum to the total sum out.
+        // The size of in is a multiple of chunk_size.
+        // TODO: Extend the kernel from Task 1 to reduce an input of arbitrary size. Therefore, the last chunk may
+        // not contain chunk_size elements.
+
+        // Each chunk needs to add its partial sum to total sum.
+        // The operation needs to be atomic, otherwise two chunks could read the same value at the same time, and
+        // it's partial sum to it. Therefore one chunk overwrites the result of the other value which is a race
+        // condition.
+        if (acc.getIdxWithin(alpaka::onAcc::origin::block, alpaka::onAcc::unit::threads).product() == 0)
         {
-            for (alpaka::concepts::Vector auto chunk_elem : alpaka::onAcc::makeIdxMap(
-                     acc, alpaka::onAcc::worker::linearThreadsInBlock, alpaka::IdxRange{chunk_extents}))
-            {
-                shared_input_data[chunk_elem] = in[chunk_index * chunk_extents + chunk_elem];
-            }
-
-            alpaka::onAcc::syncBlockThreads(acc);
-
-            for (uint32_t elem_offset = (chunk_extents[0] / 2); elem_offset > 0; elem_offset /= 2)
-            {
-                for (alpaka::concepts::Vector auto chunk_elem : alpaka::onAcc::makeIdxMap(
-                         acc, alpaka::onAcc::worker::linearThreadsInBlock, alpaka::IdxRange{elem_offset}))
-                {
-                    shared_input_data[chunk_elem] += shared_input_data[chunk_elem + elem_offset];
-                }
-                alpaka::onAcc::syncBlockThreads(acc);
-            }
-
-            if (acc.getIdxWithin(alpaka::onAcc::origin::block, alpaka::onAcc::unit::threads).product() == 0)
-            {
-                alpaka::onAcc::atomicAdd(acc, &out[0], shared_input_data[0], alpaka::onAcc::scope::device);
-            }
-            alpaka::onAcc::syncBlockThreads(acc);
+            alpaka::onAcc::atomicAdd(acc, &out[0], shared_input_data[0], alpaka::onAcc::scope::device);
         }
+        alpaka::onAcc::syncBlockThreads(acc);
     }
 };
 
@@ -54,6 +39,7 @@ auto main() -> int
     constexpr uint32_t frame_size = 8u;
     constexpr uint32_t data_size = 32u;
 
+    // TODO: remove me for task 2
     check(data_size % frame_size == 0);
 
     // #################################################

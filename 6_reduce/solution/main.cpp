@@ -6,8 +6,7 @@
 #include "helper.hpp"
 #include "reduce_helper.hpp"
 
-std::mutex m;
-
+// kernel which can only reduce an input with a size which is the multiple of chunk size
 struct ChunkSizeKernel
 {
     ALPAKA_FN_ACC void operator()(alpaka::onAcc::concepts::Acc auto const& acc,
@@ -30,8 +29,12 @@ struct ChunkSizeKernel
 
             alpaka::onAcc::syncBlockThreads(acc);
 
+            // the elem_offset needs to be calculated before local threads a assigned to chunk elements
             for (uint32_t elem_offset = (chunk_extents[0] / 2); elem_offset > 0; elem_offset /= 2)
             {
+                // if we have enough execution unit, each thread process only one element and for loop
+                // does not loop. Actual it works like an if statement. It checks if a local thread still
+                // inside the reduced chunk.
                 for (alpaka::concepts::Vector auto chunk_elem : alpaka::onAcc::makeIdxMap(
                          acc, alpaka::onAcc::worker::linearThreadsInBlock, alpaka::IdxRange{elem_offset}))
                 {
@@ -49,6 +52,7 @@ struct ChunkSizeKernel
     }
 };
 
+// kernel which can reduce an input with an arbitrary size
 struct VariableSizeKernel
 {
     ALPAKA_FN_ACC void operator()(alpaka::onAcc::concepts::Acc auto const& acc,
@@ -77,6 +81,10 @@ struct VariableSizeKernel
                 for (alpaka::concepts::Vector auto chunk_elem : alpaka::onAcc::makeIdxMap(
                          acc, alpaka::onAcc::worker::linearThreadsInBlock, alpaka::IdxRange{elem_offset}))
                 {
+                    // Check if the elements of the last chunk are inside the element range.
+                    // We only need to check the right half of the chunk is inside the range.
+                    // If left side is in range or not, does not matter. In any case add
+                    // operation is performed.
                     if ((chunk_index * chunk_extents + chunk_elem) + elem_offset < in_size)
                     {
                         shared_input_data[chunk_elem] += shared_input_data[chunk_elem + elem_offset];
