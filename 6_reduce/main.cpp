@@ -120,11 +120,11 @@ auto main() -> int
     if (expected_result == host_out[0])
     {
         std::cout << "The reduction is correct!\n";
-        return 0;
+        return EXIT_SUCCESS;
     }
 
     std::cout << "The reduction is wrong!\n";
     std::cout << "Expected result  : " << expected_result << "\n";
     std::cout << "Calculated result: " << host_out[0] << "\n";
-    return 1;
+    return EXIT_FAILURE;
 }
