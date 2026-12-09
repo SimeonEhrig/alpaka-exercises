@@ -5,6 +5,8 @@ This assignment implements a reduction kernel that uses chunking and shared memo
 - **Task 1:** Implement a chunk-based reduction. Each chunk must add its partial sum to the total sum `out`. The size of `in` is a multiple of `chunk_size`.
 - **Task 2:** Extend the kernel from Task 1 to reduce an input of arbitrary size. Therefore, the last chunk may not contain `chunk_size` elements.
 
+Take a look at the code in the lecture slides. The reduction is already performed chunk-wise there. You need to extent it to iterate over all chunks.
+
 # Parallel reduction of a Chunk
 
 The chunk must be a size that is a power of 2. The algorithm takes the chunk and halves its size. The second half is added to the first half. This is repeated until the elements 0 and 1 are combined. In the end, element 0 contains the sum of the block.
