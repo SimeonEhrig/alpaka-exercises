@@ -5,6 +5,7 @@
 #include "metadata.hpp"
 #include "helper.hpp"
 #include "vector_print.hpp"
+#include "verify.hpp"
 
 struct Kernel
 {
@@ -185,12 +186,18 @@ auto main() -> int
     // verify result
     // #################################################
 
-    std::cout << "\n" << dataSourceToStr(host_out) << "\n\n";
+    std::cout << "\n" << dataSourceToStr(host_out) << "\n";
 
     // TODO/DEBUG: Uncomment me to view the metadata stored in each Data object.
     // 0 and host_out.getExtents().product() defines index range, which will be printed.
     // If your data_size value is too high, you need to restrict the index range by yourself.
     // std::cout << elemMetaDataToStr(host_out, host_element_metadata, 0, host_out.getExtents().product()) << "\n";
 
-    return 0;
+    if (verify(host_out, frame_size))
+    {
+        std::cout << "Result is correct\n";
+        return EXIT_SUCCESS;
+    }
+    std::cout << "Result is wrong\n";
+    return EXIT_FAILURE;
 }
